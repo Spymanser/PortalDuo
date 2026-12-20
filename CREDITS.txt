@@ -1,0 +1,105 @@
+Skylanders Portal (Windows) and PortalDuo (Android): credits and sources
+==============================================================================
+
+Everything below was taken from, built on, or looked up from someone else's work.
+Keep this list with any release, and keep the licence files that came with each part.
+
+
+SOFTWARE THE APPS ARE BUILT ON
+------------------------------
+
+Dolphin emulator
+  https://github.com/dolphin-emu/dolphin  (https://dolphin-emu.org)
+  Licence: GPL-2.0-or-later (some parts other licences; see Dolphin's COPYING and Licenses folder,
+  shipped in "Windows Portal\Dolphin").
+  - The Android app is a modified Dolphin, so it's GPL too: the source (the patch) must be offered
+    with any release.
+  - The Windows app ships a Dolphin build and talks to it. It also uses Dolphin's own lists of
+    Skylander figure IDs, names, games and elements (the figure database, see below), and
+    Dolphin's names for controller inputs and profile settings.
+  - Dolphin's rules (AGENTS.md / Contributing.md): don't present this as an official Dolphin
+    release or send it to them as a pull request.
+
+Qt 6 (shipped with the Windows Dolphin build: Qt6Core, Qt6Gui, Qt6Widgets, Qt6Svg)
+  https://www.qt.io   Licence: LGPL-3.0 (as used by Dolphin)
+
+SDL 3 (SDL3.dll, built from the copy inside Dolphin's source: dolphin\Externals\SDL\SDL)
+  https://github.com/libsdl-org/SDL   https://libsdl.org
+  Licence: zlib. Used for Bluetooth / 8BitDo / PlayStation / Switch controllers.
+
+
+DATA BUNDLED IN THE APPS
+------------------------
+
+Figure database (skylanders_database.json)
+  IDs, variants, names, games, elements and types come from Dolphin's Skylander figure list
+  (see Dolphin above). The rest is worked out from the variant numbers.
+
+Villain faces (46 pictures, assets\villains, also in the Windows app's data\villains)
+  Cropped from the Trap Team villain cards in the Skylanders Image Generator by skylandersnfc:
+  https://github.com/skylandersnfc/Skylanders-Image-Generator
+
+Fonts (Android app only, assets\fonts; licence files are next to them)
+  Comic Neue - The Comic Neue Project Authors - SIL Open Font License 1.1
+    https://github.com/crozynski/comicneue
+  Luckiest Guy - Astigmatic - Apache License 2.0
+    https://fonts.google.com/specimen/Luckiest+Guy
+  Pixelify Sans - The Pixelify Sans Project Authors - SIL Open Font License 1.1
+    https://github.com/eifetx/Pixelify-Sans
+
+
+DOWNLOADED BY THE USER (not shipped; only when the user taps Download)
+----------------------------------------------------------------------
+
+Figure pictures / portraits
+  Skylanders Image Generator by skylandersnfc
+  https://github.com/skylandersnfc/Skylanders-Image-Generator
+  Picture sets used from it (credit their makers too):
+    Mirakel_Clean (round coin pictures), Cha0s_Logo / Cha0s_Variants (chase and variant
+    pictures), Sobersu_Clean, Fruitsnack_Clean, SkylandersNFC_Clean.
+
+Game pictures (both apps, optional, with the user's own API key)
+  SteamGridDB: https://www.steamgriddb.com  (API: https://www.steamgriddb.com/api/v2)
+  Pictures there are made by its users; the app takes the top-rated one for each game.
+  API details checked against SteamGridDB's own client library:
+  https://github.com/SteamGridDB/node-steamgriddb
+
+Character info (bios, catchphrases, stats, upgrades, Soul Gems) - Android app
+  SkyRipper by AnthonyKalampogias: https://github.com/AnthonyKalampogias/SkyRipper
+  Its text comes from the Skylanders Wiki (Fandom): https://skylanders.fandom.com
+  Licence: CC BY-SA 4.0 (the app shows "Character info: SkyRipper · Skylanders Wiki · CC BY-SA 4.0").
+
+
+INFORMATION LOOKED UP
+---------------------
+
+What each Wii button does in each game (Windows app: Controllers page; Android app: Controls)
+  darkSpyro console control tables (Wii column):
+    Spyro's Adventure  https://www.darkspyro.net/skylanders/console/
+    Giants             https://www.darkspyro.net/giants/console/
+    Swap Force         https://www.darkspyro.net/swapforce/console/
+    Trap Team          https://www.darkspyro.net/trapteam/console/
+    SuperChargers      https://www.darkspyro.net/superchargers/console/
+  SuperChargers Racing (Wii) control methods, tilt steering:
+    Vooks review  https://www.vooks.net/skylanders-superchargers-racing-3ds-wii-review/
+    darkSpyro forum  https://forum.darkspyro.net/spyro/viewposts.php?topic=123017
+  Spyro's Adventure Wii controls, shaking the Wii Remote:
+    darkSpyro forum  https://forum.darkspyro.net/spyro/viewposts.php?topic=42890
+  Also looked at (not used for the table): Nintendo Life, Nintendo UK store page for
+  SuperChargers Racing, GameFAQs, StrategyWiki.
+
+Notes about unreleased figures (in the Skylanders folder, "What is ... .txt")
+  Debug Minion          https://skylanders.fandom.com/wiki/Debug_Minion
+  Template Template     https://skylanders.fandom.com/wiki/Template_Template
+  VVind-Up              https://skylanders.fandom.com/wiki/VVind-Up
+  Heartbreaker Buckshot https://skylanders.fandom.com/wiki/Heartbreaker_Buckshot
+  Template Legacy       https://www.youtube.com/watch?v=uZF04dFCkHw
+  Goldie                https://forum.darkspyro.net/spyro/viewposts.php?topic=133742
+
+
+TRADEMARKS
+----------
+
+Skylanders and the Skylanders characters belong to Activision. Wii and Wii Remote belong to
+Nintendo. Xbox belongs to Microsoft, PlayStation to Sony, 8BitDo to 8BitDo. This is a fan
+project, not made or approved by any of them.

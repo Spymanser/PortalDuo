@@ -1,0 +1,7 @@
+*.apk
+
+
+# Signing keys: never upload
+*.jks
+*.keystore
+keystore.properties
