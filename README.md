@@ -1,11 +1,9 @@
 # PortalDuo
 
-A Skylanders Portal of Power on your second screen.
-
 PortalDuo is a modified build of the [Dolphin](https://dolphin-emu.org) emulator for Android,
 made for dual-screen handhelds like the **AYN Thor**. The game runs on the top screen; the
-bottom screen becomes the portal. Tap a figure to put it on, tap again to take it off. No menus,
-no pausing.
+bottom screen becomes the portal. Tap a figure to put it on, tap again to take it off. The app also 
+lists info about the Skylander and tools to manage them
 
 It's an unofficial fan project by **Spymanser**. It isn't made or approved by the Dolphin team,
 Activision, Toys for Bob or Nintendo.
@@ -20,7 +18,7 @@ Activision, Toys for Bob or Nintendo.
 - **Portal on the second screen.** Every figure in your folder as a tile, grouped by game or by
   element, with tabs, search and favourites. Swap screens if you'd rather have the portal on top.
 - **Two looks.** *Classic*: portal slots above a grid of figures. *Immersive*: one full page per
-  Skylander on the portal: level, XP, gold, upgrades, hat and trinket on the first screen; swipe
+  Skylander on the portal: level, XP, gold, upgrades, and hat on the first screen; swipe
   up for stats and bio.
 - **Figure editor.** Change level, XP, gold, hat, trinket and nickname, with an automatic backup
   first. Restore points for every figure file.
@@ -70,10 +68,6 @@ Pictures…** (or the welcome screens) and tap **Download from repo**. They come
 repo, only when you tap it. Character bios and stats from
 [SkyRipper](https://github.com/AnthonyKalampogias/SkyRipper) can come along with them for
 offline use. You can also set a picture for any figure yourself (long-press it › Set picture).
-
-## Build it yourself
-
-PortalDuo is a patch on top of Dolphin. See [BUILDING.md](BUILDING.md).
 
 ## Credits and licence
 
