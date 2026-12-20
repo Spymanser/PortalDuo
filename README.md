@@ -8,11 +8,6 @@ lists info about the Skylander and tools to manage them
 It's an unofficial fan project by **Spymanser**. It isn't made or approved by the Dolphin team,
 Activision, Toys for Bob or Nintendo.
 
-<p>
-  <img src="docs/portal-screen.png" width="49%" alt="The portal screen: figures by element, with tabs">
-  <img src="docs/immersive.png" width="49%" alt="Immersive view: one page per Skylander">
-</p>
-
 ## What it does
 
 - **Portal on the second screen.** Every figure in your folder as a tile, grouped by game or by
