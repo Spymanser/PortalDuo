@@ -6,9 +6,11 @@ PortalDuo is one patch, `portalduo.patch`, on top of a fixed Dolphin commit:
 dolphin-emu/dolphin @ 5ebf34ea805068f7847869de8a4ff6f2522d95d6  (8 December 2026)
 ```
 
-The patch only touches Dolphin's Android app (`Source/Android`): the portal screen, the start
-screen, and a few read-only JNI calls in `Source/Android/jni/SkylanderConfig.cpp`. Nothing in
-Dolphin's emulation core is changed.
+The patch touches Dolphin's Android app (`Source/Android`): the portal screen, the start
+screen, and a few read-only JNI calls in `Source/Android/jni/SkylanderConfig.cpp`. Outside it,
+only Dolphin's RetroAchievements client changes (`AchievementManager.cpp` and its CMake file), so
+PortalDuo identifies itself as PortalDuo and stays in casual mode. How games are emulated is not
+changed.
 
 ## You need
 

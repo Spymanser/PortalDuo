@@ -32,6 +32,8 @@ Activision, Toys for Bob or Nintendo.
   on the bottom screen. A gamepad can also drive the portal screen.
 - **Game settings and controls** without leaving the game: resolution, aspect ratio, speed,
   volume, button mapping.
+- **RetroAchievements** in casual mode: sign in from the start screen (see below). The trophy on
+  the portal screen lists the game's achievements and updates while you play.
 - **A start screen** for picking a game, with optional box art from SteamGridDB (bring your own
   API key).
 - Themes, fonts, layouts (grid, list, poster, carousel), lock screen, battery info, and an Extras
@@ -72,6 +74,17 @@ Pictures…** (or the welcome screens) and tap **Download from repo**. They come
 repo, only when you tap it. Character bios and stats from
 [SkyRipper](https://github.com/AnthonyKalampogias/SkyRipper) can come along with them for
 offline use. You can also set a picture for any figure yourself (long-press it › Set picture).
+
+### RetroAchievements (optional)
+
+Tap **RetroAchievements** on the start screen, turn it on and log in with your
+[RetroAchievements](https://retroachievements.org) account before you start a game. PortalDuo has
+its own sign-in: it doesn't share the one in the regular Dolphin app.
+
+- Achievements unlock in **casual (softcore) mode**. Hardcore is off, because RetroAchievements
+  has to approve each fork of an emulator for it, and PortalDuo isn't approved.
+- The game needs an achievement set on RetroAchievements, and your disc version has to match it.
+  Not every Skylanders game has a set yet.
 
 ## Build it yourself
 

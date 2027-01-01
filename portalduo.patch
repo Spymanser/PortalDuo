@@ -1,5 +1,5 @@
 diff --git a/Source/Android/app/build.gradle.kts b/Source/Android/app/build.gradle.kts
-index 9c696ccb0b..c0f35559ff 100644
+index 9c696ccb0b..2a76f30018 100644
 --- a/Source/Android/app/build.gradle.kts
 +++ b/Source/Android/app/build.gradle.kts
 @@ -5,6 +5,10 @@ plugins {
@@ -8,7 +8,7 @@ index 9c696ccb0b..c0f35559ff 100644
  
 +// PortalDuo's version, shown in the top bar and on the start screen. Raise it (and versionCode)
 +// for every release.
-+val portalDuoVersion = "1.0.1"
++val portalDuoVersion = "1.0.4"
 +
  @Suppress("UnstableApiUsage")
  android {
@@ -26,7 +26,7 @@ index 9c696ccb0b..c0f35559ff 100644
 -        versionCode = getBuildVersionCode()
 +        // PortalDuo's own version: raise both for every release (Android only installs an update
 +        // over the old one if versionCode is higher). Dolphin's version is DOLPHIN_VERSION.
-+        versionCode = 2
++        versionCode = 5
  
 -        versionName = getGitVersion()
 +        versionName = portalDuoVersion
@@ -140951,6 +140951,70 @@ index 6705d9e71e..5d22b9bb5f 100644
              }
          }
      }
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/AchievementModel.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/AchievementModel.kt
+index 1ea53ddbec..8c5ea34baf 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/AchievementModel.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/model/AchievementModel.kt
+@@ -2,6 +2,9 @@
+ 
+ package org.dolphinemu.dolphinemu.features.settings.model
+ 
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+ 
+@@ -26,4 +29,19 @@ object AchievementModel {
+ 
+     @JvmStatic
+     external fun shutdown()
++
++    /** Signs in again with the saved login, if the app started without internet. */
++    @JvmStatic
++    external fun retryLogin()
++
++    /** Whether the device has a working internet connection. */
++    fun online(context: Context): Boolean {
++        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
++        val network = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
++        return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
++    }
++
++    /** The running game's achievements as JSON, for the portal screen's trophy page. */
++    @JvmStatic
++    external fun getGameAchievements(): String
+ }
+diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
+index 18a28d1428..962c6930c4 100644
+--- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
++++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/settings/ui/SettingsFragmentPresenter.kt
+@@ -1116,7 +1116,8 @@ class SettingsFragmentPresenter(
+ 
+         sl.add(
+             SwitchSetting(
+-                context, achievementsEnabledSetting, R.string.achievements_enabled, 0
++                context, achievementsEnabledSetting, R.string.achievements_enabled,
++                R.string.achievements_casual_note
+             )
+         )
+         if (BooleanSetting.ACHIEVEMENTS_ENABLED.boolean) {
+@@ -1137,14 +1138,7 @@ class SettingsFragmentPresenter(
+                         loadSettingsList()
+                     })
+             }
+-            sl.add(
+-                SwitchSetting(
+-                    context,
+-                    BooleanSetting.ACHIEVEMENTS_HARDCORE_ENABLED,
+-                    R.string.achievements_hardcore_enabled,
+-                    0
+-                )
+-            )
++            // No hardcore switch: RetroAchievements has to approve PortalDuo for it first.
+             sl.add(
+                 SwitchSetting(
+                     context,
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/SkylanderConfig.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/SkylanderConfig.kt
 index b8cf8a4759..e39af22373 100644
 --- a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/SkylanderConfig.kt
@@ -141915,10 +141979,10 @@ index 0000000000..9ac3dfe00a
 +}
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalHome.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalHome.kt
 new file mode 100644
-index 0000000000..83478734b0
+index 0000000000..bf8b905260
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalHome.kt
-@@ -0,0 +1,1722 @@
+@@ -0,0 +1,1764 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.skylanders.ui
@@ -141968,9 +142032,11 @@ index 0000000000..83478734b0
 +import org.dolphinemu.dolphinemu.R
 +import org.dolphinemu.dolphinemu.activities.EmulationActivity
 +import org.dolphinemu.dolphinemu.dialogs.GamePropertiesDialog
++import org.dolphinemu.dolphinemu.features.settings.model.AchievementModel
 +import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
 +import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 +import org.dolphinemu.dolphinemu.features.settings.model.NativeConfig
++import org.dolphinemu.dolphinemu.features.settings.model.StringSetting
 +import org.dolphinemu.dolphinemu.features.settings.ui.MenuTag
 +import org.dolphinemu.dolphinemu.features.settings.ui.SettingsActivity
 +import org.dolphinemu.dolphinemu.model.GameFile
@@ -141997,6 +142063,7 @@ index 0000000000..83478734b0
 +    private val onPickFigureFolder: () -> Unit
 +) {
 +    companion object {
++        private const val NAV_SUB = "nav_sub"
 +        const val BG = 0xFF0E1117.toInt()
 +        const val SURFACE = 0xFF161A22.toInt()
 +        const val SURFACE2 = 0xFF1E232E.toInt()
@@ -142412,6 +142479,14 @@ index 0000000000..83478734b0
 +
 +    /** Called by MainActivity when it comes back (a folder may have been added) or a folder was picked. */
 +    fun refreshSetup() {
++        updateAchievements()
++        // Started without internet: signed in now, so the next game has its achievements.
++        if (DirectoryInitialization.areDolphinDirectoriesReady()) kotlin.concurrent.thread(name = "Achievements") {
++            try {
++                if (AchievementModel.online(activity)) AchievementModel.retryLogin()
++            } catch (_: Throwable) {
++            }
++        }
 +        if (setupOpen) showSetup(setupFirstRun)
 +        // Back from Dolphin's Wii Remote settings: show the buttons as they are now.
 +        controlsReopen?.invoke()
@@ -142818,6 +142893,12 @@ index 0000000000..83478734b0
 +            }
 +            redraw()
 +        })
++
++        // Dolphin's own Wii save import (a data.bin from a Wii's SD card), as in More.
++        body.addView(heading("SAVE"))
++        body.addView(flatButton("Import a Wii save…", null, "normal", 13f).apply {
++            setOnClickListener { onMenu(R.id.menu_import_wii_save) }
++        }, LinearLayout.LayoutParams(-2, -2))
 +
 +        body.addView(heading("SHOW WHAT BUTTONS DO IN"))
 +        body.addView(chipRow(PortalControls.GAMES.mapIndexed { i, name -> i.toString() to name }, game.toString()) {
@@ -143248,6 +143329,7 @@ index 0000000000..83478734b0
 +    }
 +
 +    private fun updateFooter() {
++        updateAchievements()
 +        val games = if (gameCount == 1) "1 game" else "$gameCount games"
 +        footer.text = "$games\nPortalDuo ${BuildConfig.PORTALDUO_VERSION}" + if (version.isEmpty()) "" else "\nDolphin $version"
 +    }
@@ -143275,11 +143357,35 @@ index 0000000000..83478734b0
 +        })
 +        val artSub = if (SteamGridArt.key(activity) == null) "Add a SteamGridDB key" else "From SteamGridDB"
 +        nav.addView(navItem("Game art", artSub, R.drawable.ic_portal_image, false) { showKeyPanel() })
++        // Dolphin's own RetroAchievements page: turn it on, sign in, options.
++        val achievements = navItem("RetroAchievements", achievementsState(), R.drawable.ic_portal_trophy, false) {
++            SettingsActivity.launch(activity, MenuTag.CONFIG_ACHIEVEMENTS)
++        }
++        achievementsSub = achievements.findViewWithTag(NAV_SUB)
++        nav.addView(achievements)
 +        lateinit var more: View
 +        more = navItem("More", "Wii Menu, saves, about", R.drawable.ic_portal_extras, false) {
 +            showMore(more)
 +        }
 +        nav.addView(more)
++    }
++
++    private var achievementsSub: TextView? = null
++
++    private fun achievementsState(): String = try {
++        when {
++            !DirectoryInitialization.areDolphinDirectoriesReady() -> "Sign in"
++            StringSetting.ACHIEVEMENTS_API_TOKEN.string.isEmpty() -> "Sign in"
++            !BooleanSetting.ACHIEVEMENTS_ENABLED.boolean -> "Off"
++            else -> StringSetting.ACHIEVEMENTS_USERNAME.string
++        }
++    } catch (_: Throwable) {
++        "Sign in"
++    }
++
++    /** The signed-in name under RetroAchievements: read again when the screen comes back. */
++    private fun updateAchievements() {
++        achievementsSub?.text = achievementsState()
 +    }
 +
 +    private fun section(label: String): View = text(label.uppercase(), 11f, Typeface.DEFAULT_BOLD, FAINT).apply {
@@ -143303,7 +143409,7 @@ index 0000000000..83478734b0
 +        row.addView(ic, LinearLayout.LayoutParams(d(18), d(18)).apply { marginEnd = d(12) })
 +        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 +        col.addView(text(label, 14.5f, semiBold(), if (on) TEXT else MUTED))
-+        if (sub != null) col.addView(text(sub, 12f, null, FAINT))
++        if (sub != null) col.addView(text(sub, 12f, null, FAINT).apply { tag = NAV_SUB })
 +        row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
 +        return row.also {
 +            it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -144766,10 +144872,10 @@ index 0000000000..ea3f40abb2
 +}
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalSettings.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalSettings.kt
 new file mode 100644
-index 0000000000..d2767cc13c
+index 0000000000..698baf1d1d
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/PortalSettings.kt
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,569 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.skylanders.ui
@@ -145048,6 +145154,10 @@ index 0000000000..d2767cc13c
 +    var groupVersions: Boolean
 +        get() = bool("group_versions", true)
 +        set(v) = put("group_versions", v)
++
++    var achievementSort: Int // 0: default, as the website (unlocked first); 1: locked first; 2: points; 3: name; 4: closest to done
++        get() = int("achievement_sort", 0).coerceIn(0, 4)
++        set(v) = put("achievement_sort", v)
 +
 +    /** 0 = by element, 1 = A to Z. */
 +    var sortMode: Int
@@ -146037,10 +146147,10 @@ index 0000000000..ea3909e596
 +}
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkyRipper.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkyRipper.kt
 new file mode 100644
-index 0000000000..46df0a7d22
+index 0000000000..75a9c5a4fd
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkyRipper.kt
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,330 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.skylanders.ui
@@ -146256,7 +146366,17 @@ index 0000000000..46df0a7d22
 +            id = o.optString("id"),
 +            name = o.optString("name"),
 +            species = str(o, "species"),
-+            quote = str(o, "quote"),
++            // Often only in the "quotes" list: a catchphrase entry first, else any non-battle-cry one.
++            quote = str(o, "quote") ?: run {
++                val q = o.optJSONArray("quotes") ?: return@run null
++                val entries = (0 until q.length()).mapNotNull { q.optJSONObject(it) }
++                fun first(e: JSONObject?): String? = e?.optJSONArray("content")?.let { c ->
++                    (0 until c.length()).map { c.optString(it).trim() }.firstOrNull { it.length in 2..160 }
++                }
++                first(entries.firstOrNull { it.optString("quote_type").contains("catchphrase", true) })
++                    ?: entries.filterNot { it.optString("quote_type").contains("battle cr", true) }
++                        .firstNotNullOfOrNull { first(it) }
++            },
 +            bio = str(o, "biography"),
 +            description = str(o, "description"),
 +            stats = stats,
@@ -148809,10 +148929,10 @@ index 0000000000..5319e799e9
 +}
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderImmersive.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderImmersive.kt
 new file mode 100644
-index 0000000000..a49643d75d
+index 0000000000..c0def5cfdb
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderImmersive.kt
-@@ -0,0 +1,2888 @@
+@@ -0,0 +1,2891 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.skylanders.ui
@@ -148903,6 +149023,8 @@ index 0000000000..a49643d75d
 +    fun showCustomize()
 +    /** Dolphin's main options (resolution and so on) and what each button does. */
 +    fun showGameSettings()
++    /** The running game's RetroAchievements. */
++    fun showAchievements()
 +    /** Choose a block to add to the widget page. */
 +    fun pickWidget(options: List<Pair<String, String>>, onPick: (String) -> Unit)
 +    /** The battery as the top bar shows it (text, colour), or null when it's turned off. */
@@ -149057,6 +149179,7 @@ index 0000000000..a49643d75d
 +        topBar.addView(controllerButton)
 +        topBar.addView(roundButton(R.drawable.ic_portal_palette, "Customise this screen") { host.showCustomize() })
 +        topBar.addView(roundButton(R.drawable.ic_portal_tune, "Game settings") { host.showGameSettings() })
++        topBar.addView(roundButton(R.drawable.ic_portal_trophy, "Achievements") { host.showAchievements() })
 +        dots.orientation = LinearLayout.HORIZONTAL
 +        dots.gravity = Gravity.CENTER
 +        topBar.addView(dots, LinearLayout.LayoutParams(0, dp(40), 1f))
@@ -152723,10 +152846,10 @@ index 0000000000..b6cf3469c5
 +}
 diff --git a/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderPortalPresentation.kt b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderPortalPresentation.kt
 new file mode 100644
-index 0000000000..9def73fbb7
+index 0000000000..d0d3a841c2
 --- /dev/null
 +++ b/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/skylanders/ui/SkylanderPortalPresentation.kt
-@@ -0,0 +1,7438 @@
+@@ -0,0 +1,7656 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +package org.dolphinemu.dolphinemu.features.skylanders.ui
@@ -152768,15 +152891,20 @@ index 0000000000..9def73fbb7
 +import android.widget.ScrollView
 +import android.widget.TextView
 +import android.widget.Toast
++import org.dolphinemu.dolphinemu.features.settings.model.AchievementModel
 +import org.dolphinemu.dolphinemu.features.settings.model.BooleanSetting
 +import org.dolphinemu.dolphinemu.features.settings.model.FloatSetting
 +import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 +import org.dolphinemu.dolphinemu.features.settings.model.NativeConfig
++import org.dolphinemu.dolphinemu.features.settings.model.StringSetting
 +import org.dolphinemu.dolphinemu.features.settings.ui.MenuTag
 +import org.dolphinemu.dolphinemu.features.settings.ui.SettingsActivity
 +import androidx.core.graphics.ColorUtils
 +import androidx.recyclerview.widget.GridLayoutManager
 +import androidx.recyclerview.widget.RecyclerView
++import coil.imageLoader
++import coil.request.ImageRequest
++import org.dolphinemu.dolphinemu.BuildConfig
 +import org.dolphinemu.dolphinemu.NativeLibrary
 +import org.dolphinemu.dolphinemu.R
 +import org.dolphinemu.dolphinemu.activities.EmulationActivity
@@ -153071,6 +153199,7 @@ index 0000000000..9def73fbb7
 +        updateExtrasButton()
 +        updateControllerButton()
 +        addGameSettingsButton()
++        addTrophyButton()
 +        buildMiniSlots()
 +        reloadLibrary(force = false)
 +        // "Put your figure files here…": tapping the message opens the folder menu.
@@ -153184,6 +153313,7 @@ index 0000000000..9def73fbb7
 +        override fun showController() = showControllerPanel()
 +        override fun showCustomize() = showCustomizePanel()
 +        override fun showGameSettings() = this@SkylanderPortalPresentation.showGameSettings()
++        override fun showAchievements() = openAchievements()
 +        override fun pickWidget(options: List<Pair<String, String>>, onPick: (String) -> Unit) {
 +            val body = overlayBody()
 +            for ((key, name) in options) {
@@ -153643,6 +153773,7 @@ index 0000000000..9def73fbb7
 +        extrasButton?.let { barIcon(it, R.drawable.ic_portal_extras) }
 +        controllerButton?.let { barIcon(it, R.drawable.ic_portal_gamepad) }
 +        gameSettingsButton?.let { barIcon(it, R.drawable.ic_portal_tune) }
++        trophyButton?.let { barIcon(it, R.drawable.ic_portal_trophy) }
 +        updateLockButtons()
 +        updateFilterButton()
 +        showBattery()
@@ -155552,7 +155683,8 @@ index 0000000000..9def73fbb7
 +        withKeyboard: Boolean = false,
 +        onBack: (() -> Unit)? = null,
 +        onSearch: (() -> Unit)? = null,
-+        searchActive: Boolean = false
++        searchActive: Boolean = false,
++        fullScreen: Boolean = false
 +    ) {
 +        val swapping = overlay != null
 +        closeOverlay()
@@ -155571,12 +155703,16 @@ index 0000000000..9def73fbb7
 +                setColor(colorCard)
 +                setStroke(dp(1), ColorUtils.blendARGB(colorCard, highlight, 0.45f))
 +            }
++            if (fullScreen) setBackgroundColor(colorCard)
 +            elevation = dp(12).toFloat()
 +            isClickable = true // don't let taps on the card close it
 +            layoutParams = FrameLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
 +                Gravity.CENTER
-+            ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) }
++            ).apply {
++                if (fullScreen) height = ViewGroup.LayoutParams.MATCH_PARENT
++                else setMargins(dp(12), dp(12), dp(12), dp(12))
++            }
 +        }
 +
 +        val header = LinearLayout(context).apply {
@@ -155629,13 +155765,14 @@ index 0000000000..9def73fbb7
 +            })
 +        } else {
 +            card.addView(body)
++            if (fullScreen) body.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
 +        }
 +
 +        scrim.addView(card)
 +        // Above the raised buttons (Put back, quick-use), below the messages.
 +        scrim.elevation = dp(12).toFloat()
 +        // Over the immersive screen when it's showing, else over the figures.
-+        if (::immersive.isInitialized && immersive.isShowing) screenRoot.addView(scrim)
++        if (fullScreen || ::immersive.isInitialized && immersive.isShowing) screenRoot.addView(scrim)
 +        else binding.contentHost.addView(scrim)
 +        // Fade in; a new pop-up also grows in slightly (a page swap within one just fades).
 +        scrim.alpha = if (swapping) 1f else 0f
@@ -158030,6 +158167,209 @@ index 0000000000..9def73fbb7
 +        fitTopBar()
 +    }
 +
++    // --- Achievements (trophy in the top bar): the running game's RetroAchievements ---------------
++
++    private var trophyButton: TextView? = null
++    private var achievementsShown: String? = null
++    private val achievementsHandler = Handler(Looper.getMainLooper())
++
++    private fun addTrophyButton() {
++        if (trophyButton != null) return
++        val b = TextView(context).apply {
++            gravity = Gravity.CENTER
++            contentDescription = ACHIEVEMENTS
++            setOnClickListener { openAchievements() }
++        }
++        binding.portalBar.addView(b, binding.portalBar.indexOfChild(binding.buttonSettings),
++            LinearLayout.LayoutParams(dp(40), dp(36)))
++        trophyButton = b
++        barIcon(b, R.drawable.ic_portal_trophy)
++        fitTopBar()
++    }
++
++    private fun openAchievements() = loadAchievements(opening = true)
++
++    /** Reads the list off the main thread (Dolphin may be busy with it), then again while it's open. */
++    private fun loadAchievements(opening: Boolean) {
++        achievementsHandler.removeCallbacksAndMessages(null)
++        val before = overlay
++        kotlin.concurrent.thread(name = "Achievements") {
++            val online = AchievementModel.online(context)
++            val json = try {
++                if (online) AchievementModel.retryLogin()
++                AchievementModel.getGameAchievements()
++            } catch (_: Throwable) {
++                "{}"
++            }
++            achievementsHandler.post {
++                // Another pop-up was opened (or this one closed) meanwhile: leave it alone.
++                if (!isShowing || overlay !== before) return@post
++                val shown = "$online $json"
++                if (opening || shown != achievementsShown) {
++                    achievementsShown = shown
++                    val draw = {
++                        showAchievementsPage(org.json.JSONObject(json), online)
++                    }
++                    if (opening) draw() else reopenKeepingScroll(draw)
++                }
++                achievementsHandler.postDelayed({
++                    if (isShowing && overlayTitle == ACHIEVEMENTS) loadAchievements(opening = false)
++                }, if (json.contains("\"game\":")) 4000 else 1000)
++            }
++        }
++    }
++
++    private fun achievementsPage(data: org.json.JSONObject, online: Boolean): View {
++        val body = overlayBody()
++        if (!data.has("game")) {
++            val enabled = try {
++                BooleanSetting.ACHIEVEMENTS_ENABLED.boolean &&
++                        StringSetting.ACHIEVEMENTS_API_TOKEN.string.isNotEmpty()
++            } catch (_: Throwable) {
++                false
++            }
++            body.addView(label(when {
++                !enabled -> "You're not signed in to RetroAchievements"
++                !online -> "No internet connection"
++                data.optBoolean("loading") -> "Loading achievements…"
++                !data.optBoolean("signedIn") -> "Can't reach RetroAchievements right now"
++                else -> "No achievements are loaded for this game"
++            }))
++            body.addView(hint(when {
++                !enabled -> "Close the game, choose RetroAchievements on the start screen to sign in, then start the game again."
++                !online -> "Achievements need internet when a game starts. Connect to Wi-Fi, then close " +
++                        "the game and start it again."
++                data.optBoolean("loading") -> "They show up here once the game has started."
++                !data.optBoolean("signedIn") -> "If this stays here for a minute, close the game and start it again."
++                else -> "If you just signed in, close the game and start it again. Otherwise " +
++                        "RetroAchievements doesn't know this version of the game."
++            }))
++            return body
++        }
++
++        // RetroAchievements adds a 0-point "Warning: Unknown Emulator" entry for apps it hasn't
++        // approved. It isn't one of the game's achievements, so it's left out of the list and counts.
++        val entries = ArrayList<org.json.JSONObject>()
++        val groups = data.optJSONArray("groups") ?: org.json.JSONArray()
++        for (g in 0 until groups.length()) {
++            val items = groups.getJSONObject(g).getJSONArray("items")
++            for (n in 0 until items.length()) entries.add(items.getJSONObject(n))
++        }
++        val (warnings, all) = entries.partition { it.optInt("points") == 0 && it.optString("title").startsWith("Warning: ") }
++        val total = data.optInt("total") - warnings.size
++        val done = data.optInt("unlocked") - warnings.count { it.optBoolean("unlocked") }
++
++        if (!online) body.addView(hint("No internet connection. What you unlock is sent when you're " +
++                "back online, if the game is still open.").apply { setTextColor(highlight) })
++        val sort = settings.achievementSort
++        body.addView(LinearLayout(context).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER_VERTICAL
++            addView(LinearLayout(context).apply {
++                orientation = LinearLayout.VERTICAL
++                addView(label(data.optString("game")).apply {
++                    typeface = Typeface.DEFAULT_BOLD
++                    maxLines = 1
++                    ellipsize = android.text.TextUtils.TruncateAt.END
++                    setPadding(0, 0, 0, dp(2))
++                })
++                addView(hint("$done of $total unlocked  ·  ${data.optInt("points")} of ${data.optInt("pointsTotal")} points")
++                    .apply { setPadding(0, 0, 0, 0) })
++            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
++            if (all.isNotEmpty()) {
++                val sorts = listOf("Default", "Locked first", "Points", "Name", "Closest")
++                addView(chip("Sort: ${sorts[sort]}", false) {
++                    settings.achievementSort = (sort + 1) % sorts.size
++                    showAchievementsPage(data, online)
++                })
++            }
++        })
++        if (all.isEmpty()) {
++            body.addView(hint("This game has no achievements on RetroAchievements yet."))
++            return body
++        }
++        body.addView(achievementBar(if (total > 0) done / total.toFloat() else 0f, dp(6)))
++
++        val list = overlayBody()
++        val ordered = when (sort) {
++            0 -> all.sortedByDescending { it.optBoolean("unlocked") } // as the website: unlocked, then its order
++            1 -> all.sortedBy { it.optBoolean("unlocked") }
++            2 -> all.sortedByDescending { it.optInt("points") }
++            3 -> all.sortedBy { it.optString("title").lowercase() }
++            else -> all.sortedByDescending { if (it.optBoolean("unlocked")) -1.0 else it.optDouble("percent", 0.0) }
++        }
++        for (item in ordered) list.addView(achievementRow(item))
++        body.addView(ScrollView(context).apply { addView(list) },
++            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
++        return body
++    }
++
++    /** The whole bottom screen, not a pop-up. */
++    private fun showAchievementsPage(data: org.json.JSONObject, online: Boolean) =
++        showOverlay(ACHIEVEMENTS, achievementsPage(data, online), scrollBody = false, fullScreen = true)
++
++    private fun achievementRow(item: org.json.JSONObject) = LinearLayout(context).apply {
++        orientation = LinearLayout.HORIZONTAL
++        gravity = Gravity.CENTER_VERTICAL
++        setPadding(0, dp(6), 0, dp(6))
++        val unlocked = item.optBoolean("unlocked")
++        val badge = ImageView(context)
++        item.optString("badge").takeIf { it.startsWith("https://") }?.let { url ->
++            context.imageLoader.enqueue(
++                ImageRequest.Builder(context).data(url)
++                    .addHeader("User-Agent", "PortalDuo/${BuildConfig.PORTALDUO_VERSION} (Android)")
++                    .target(badge).build()
++            )
++        }
++        addView(badge, LinearLayout.LayoutParams(dp(60), dp(60)).apply { marginEnd = dp(12) })
++        addView(LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            addView(TextView(context).apply {
++                text = item.optString("title")
++                setTextColor(if (unlocked) highlight else colorText)
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
++                typeface = Typeface.DEFAULT_BOLD
++            })
++            addView(TextView(context).apply {
++                text = item.optString("text")
++                setTextColor(colorDim)
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
++            })
++            val progress = item.optString("progress")
++            if (!unlocked && progress.isNotEmpty()) {
++                addView(achievementBar(item.optDouble("percent", 0.0).toFloat() / 100f, dp(4)))
++            }
++        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
++        addView(TextView(context).apply {
++            text = listOfNotNull(
++                "${item.optInt("points")} pts",
++                item.optString("progress").takeIf { it.isNotEmpty() && !unlocked },
++                "Missable".takeIf { item.optBoolean("missable") && !unlocked },
++                "Unlocked".takeIf { unlocked }
++            ).joinToString("\n")
++            gravity = Gravity.END
++            setTextColor(colorDim)
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
++            setPadding(dp(12), 0, dp(4), 0)
++        })
++    }
++
++    /** A thin bar, [fraction] of it filled. */
++    private fun achievementBar(fraction: Float, height: Int): View {
++        val part = fraction.coerceIn(0f, 1f)
++        fun piece(color: Int) = View(context).apply {
++            background = GradientDrawable().apply { cornerRadius = height / 2f; setColor(color) }
++        }
++        return FrameLayout(context).apply {
++            addView(piece(theme.chip), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
++            addView(LinearLayout(context).apply {
++                addView(piece(accent), LinearLayout.LayoutParams(0, height, part))
++                addView(View(context), LinearLayout.LayoutParams(0, height, 1f - part))
++            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
++            setPadding(0, dp(4), 0, dp(4))
++        }
++    }
++
 +    /** Opens [page] again where it was scrolled to (after a choice changes). */
 +    private fun reopenKeepingScroll(page: () -> Unit) {
 +        val y = overlayScrollY()
@@ -160155,6 +160495,7 @@ index 0000000000..9def73fbb7
 +
 +        /** The strip of on-portal figures (stats) under the slots: removed at the user's request. */
 +        private const val STATS_STRIP = false
++        private const val ACHIEVEMENTS = "Achievements"
 +
 +        private val CORNER_DP = intArrayOf(14, 6, 0)
 +        private val TEXT_SCALE = floatArrayOf(0.85f, 1f, 1.2f)
@@ -161440,6 +161781,23 @@ index 0000000000..5179b4db7e
 +    <path
 +        android:fillColor="#FFFFFFFF"
 +        android:pathData="M3,14h4v-4H3v4zM3,19h4v-4H3v4zM3,9h4V5H3v4zM8,14h13v-4H8v4zM8,19h13v-4H8v4zM8,5v4h13V5H8z" />
++</vector>
+diff --git a/Source/Android/app/src/main/res/drawable/ic_portal_trophy.xml b/Source/Android/app/src/main/res/drawable/ic_portal_trophy.xml
+new file mode 100644
+index 0000000000..05ffb01c2d
+--- /dev/null
++++ b/Source/Android/app/src/main/res/drawable/ic_portal_trophy.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- PortalDuo start-screen icon (Material Design path). -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M19,5h-2V3H7v2H5C3.9,5 3,5.9 3,7v1c0,2.55 1.92,4.63 4.39,4.94c0.63,1.5 1.98,2.63 3.61,2.96V19H7v2h10v-2h-4v-3.1c1.63,-0.33 2.98,-1.46 3.61,-2.96C19.08,12.63 21,10.55 21,8V7C21,5.9 20.1,5 19,5zM5,8V7h2v3.82C5.84,10.4 5,9.3 5,8zM19,8c0,1.3 -0.84,2.4 -2,2.82V7h2V8z" />
 +</vector>
 diff --git a/Source/Android/app/src/main/res/drawable/ic_portal_tune.xml b/Source/Android/app/src/main/res/drawable/ic_portal_tune.xml
 new file mode 100644
@@ -175603,7 +175961,7 @@ index 0000000000..30a2cb567d
 +    <item name="portal_font_fixed" type="id" />
 +</resources>
 diff --git a/Source/Android/app/src/main/res/values/strings.xml b/Source/Android/app/src/main/res/values/strings.xml
-index 86ce2461f8..60295d535d 100644
+index 86ce2461f8..d1e08c2ebe 100644
 --- a/Source/Android/app/src/main/res/values/strings.xml
 +++ b/Source/Android/app/src/main/res/values/strings.xml
 @@ -2,7 +2,7 @@
@@ -175638,6 +175996,14 @@ index 86ce2461f8..60295d535d 100644
  
      <string name="emulate_infinity_base">Infinity Base</string>
      <string name="infinity_manager">Infinity Manager</string>
+@@ -988,6 +1004,7 @@ It can efficiently compress both junk data and encrypted Wii data.
+ 
+     <!-- Achievements -->
+     <string name="achievements_enabled">Enable Achievements</string>
++    <string name="achievements_casual_note">Achievements unlock in casual mode. Hardcore needs RetroAchievements\' approval for PortalDuo first.</string>
+     <string name="achievements_hardcore_enabled">Enable Hardcore Mode</string>
+     <string name="achievements_unofficial_enabled">Enable Unofficial Achievements</string>
+     <string name="achievements_encore_enabled">Enable Encore Mode</string>
 diff --git a/Source/Android/app/src/main/res/values/themes.xml b/Source/Android/app/src/main/res/values/themes.xml
 index efd994af8e..6a3544c8d1 100644
 --- a/Source/Android/app/src/main/res/values/themes.xml
@@ -175661,6 +176027,111 @@ index efd994af8e..6a3544c8d1 100644
          <item name="postSplashScreenTheme">@style/Theme.Dolphin.TV</item>
      </style>
  
+diff --git a/Source/Android/jni/AchievementAdapter.cpp b/Source/Android/jni/AchievementAdapter.cpp
+index d5df74cfdc..4a2194fa42 100644
+--- a/Source/Android/jni/AchievementAdapter.cpp
++++ b/Source/Android/jni/AchievementAdapter.cpp
+@@ -4,9 +4,16 @@
+ #include <jni.h>
+ 
+ #include <latch>
++#include <mutex>
++#include <string>
++
++#include <picojson.h>
++
+ #include "Common/Event.h"
+ #include "Common/HookableEvent.h"
+ #include "Core/AchievementManager.h"
++#include "Core/Core.h"
++#include "Core/System.h"
+ #include "jni/AndroidCommon/AndroidCommon.h"
+ #include "jni/AndroidCommon/IDCache.h"
+ 
+@@ -55,4 +62,83 @@ Java_org_dolphinemu_dolphinemu_features_settings_model_AchievementModel_shutdown
+   AchievementManager::GetInstance().Shutdown();
+ }
+ 
++// Signs in again with the saved login, if the app started without internet.
++JNIEXPORT void JNICALL
++Java_org_dolphinemu_dolphinemu_features_settings_model_AchievementModel_retryLogin(JNIEnv*, jclass)
++{
++  auto& instance = AchievementManager::GetInstance();
++  std::lock_guard lg{instance.GetLock()};
++  if (instance.GetClient() && instance.HasAPIToken() &&
++      !rc_client_get_user_info(instance.GetClient()))
++  {
++    instance.Login("");
++  }
++}
++
++// The running game's achievements for PortalDuo's second screen, as JSON. Read-only.
++JNIEXPORT jstring JNICALL
++Java_org_dolphinemu_dolphinemu_features_settings_model_AchievementModel_getGameAchievements(
++    JNIEnv* env, jclass)
++{
++  auto& instance = AchievementManager::GetInstance();
++  picojson::object root;
++  {
++    std::lock_guard lg{instance.GetLock()};
++    rc_client_t* client = instance.GetClient();
++    const bool signed_in = client && rc_client_get_user_info(client);
++    root["signedIn"] = picojson::value(signed_in);
++    // The game is still starting, or its achievements are on their way.
++    const int load_state = rc_client_get_load_game_state(client);
++    root["loading"] = picojson::value(!Core::IsRunning(Core::System::GetInstance()) ||
++                                      (load_state > RC_CLIENT_LOAD_GAME_STATE_NONE &&
++                                       load_state < RC_CLIENT_LOAD_GAME_STATE_DONE));
++    const rc_client_game_t* game = signed_in ? rc_client_get_game_info(client) : nullptr;
++    if (game && game->id != 0)
++    {
++      rc_client_user_game_summary_t summary{};
++      rc_client_get_user_game_summary(client, &summary);
++      root["game"] = picojson::value(std::string(game->title ? game->title : ""));
++      root["total"] = picojson::value(static_cast<double>(summary.num_core_achievements));
++      root["unlocked"] = picojson::value(static_cast<double>(summary.num_unlocked_achievements));
++      root["points"] = picojson::value(static_cast<double>(summary.points_unlocked));
++      root["pointsTotal"] = picojson::value(static_cast<double>(summary.points_core));
++
++      picojson::array groups;
++      rc_client_achievement_list_t* list = rc_client_create_achievement_list(
++          client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL,
++          RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
++      for (u32 b = 0; list && b < list->num_buckets; ++b)
++      {
++        const auto& bucket = list->buckets[b];
++        picojson::array items;
++        for (u32 i = 0; i < bucket.num_achievements; ++i)
++        {
++          const rc_client_achievement_t& a = *bucket.achievements[i];
++          const bool unlocked = a.state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED;
++          const char* badge = unlocked ? a.badge_url : a.badge_locked_url;
++          picojson::object item;
++          item["id"] = picojson::value(static_cast<double>(a.id));
++          item["title"] = picojson::value(std::string(a.title ? a.title : ""));
++          item["text"] = picojson::value(std::string(a.description ? a.description : ""));
++          item["points"] = picojson::value(static_cast<double>(a.points));
++          item["unlocked"] = picojson::value(unlocked);
++          item["missable"] = picojson::value(a.type == RC_CLIENT_ACHIEVEMENT_TYPE_MISSABLE);
++          item["progress"] = picojson::value(std::string(a.measured_progress));
++          item["percent"] = picojson::value(static_cast<double>(a.measured_percent));
++          item["badge"] = picojson::value(std::string(badge ? badge : ""));
++          items.emplace_back(std::move(item));
++        }
++        picojson::object group;
++        group["name"] = picojson::value(std::string(bucket.label ? bucket.label : ""));
++        group["items"] = picojson::value(std::move(items));
++        groups.emplace_back(std::move(group));
++      }
++      if (list)
++        rc_client_destroy_achievement_list(list);
++      root["groups"] = picojson::value(std::move(groups));
++    }
++  }
++  return ToJString(env, picojson::value(std::move(root)).serialize());
++}
++
+ }  // extern "C"
 diff --git a/Source/Android/jni/SkylanderConfig.cpp b/Source/Android/jni/SkylanderConfig.cpp
 index 51c621c919..af15faba1e 100644
 --- a/Source/Android/jni/SkylanderConfig.cpp
@@ -175813,3 +176284,93 @@ index 51c621c919..af15faba1e 100644
  JNIEXPORT jboolean JNICALL
  Java_org_dolphinemu_dolphinemu_features_skylanders_SkylanderConfig_removeSkylander(JNIEnv* env,
                                                                                     jclass clazz,
+diff --git a/Source/Core/Core/AchievementManager.cpp b/Source/Core/Core/AchievementManager.cpp
+index c112bf3f52..f246f60c62 100644
+--- a/Source/Core/Core/AchievementManager.cpp
++++ b/Source/Core/Core/AchievementManager.cpp
+@@ -52,7 +52,12 @@
+ #include <shlwapi.h>
+ #endif  // RC_CLIENT_SUPPORTS_RAINTEGRATION
+ 
+-#ifdef ANDROID
++#ifdef PORTALDUO_VERSION
++// PortalDuo is a fork, and RetroAchievements requires every fork to identify as itself, not as
++// Dolphin. Clients it hasn't approved get casual (softcore) unlocks.
++static const Common::HttpRequest::Headers USER_AGENT_HEADER = {
++    {"User-Agent", "PortalDuo/" PORTALDUO_VERSION " (Android)"}};
++#elif defined(ANDROID)
+ static const Common::HttpRequest::Headers USER_AGENT_HEADER = {
+     {"User-Agent", Common::GetUserAgentStr() + " (Android)"}};
+ #else   // ANDROID
+@@ -550,8 +555,14 @@ std::recursive_mutex& AchievementManager::GetLock()
+ 
+ void AchievementManager::SetHardcoreMode()
+ {
+-  rc_client_set_hardcore_enabled(m_client, Config::Get(Config::RA_HARDCORE_ENABLED));
+-  if (Config::Get(Config::RA_HARDCORE_ENABLED))
++#ifdef PORTALDUO_VERSION
++  // Hardcore stays off until RetroAchievements approves PortalDuo for it.
++  const bool hardcore_enabled = false;
++#else
++  const bool hardcore_enabled = Config::Get(Config::RA_HARDCORE_ENABLED);
++#endif
++  rc_client_set_hardcore_enabled(m_client, hardcore_enabled);
++  if (hardcore_enabled)
+   {
+     if (Config::Get(Config::MAIN_EMULATION_SPEED) < 1.0f)
+       Config::SetBaseOrCurrent(Config::MAIN_EMULATION_SPEED, 1.0f);
+@@ -1078,7 +1089,14 @@ void AchievementManager::LoginCallback(int result, const char* error_message, rc
+   {
+     WARN_LOG_FMT(ACHIEVEMENTS, "Failed to login {} to RetroAchievements server.",
+                  Config::Get(Config::RA_USERNAME));
+-    Config::SetBaseOrCurrent(Config::RA_API_TOKEN, "");
++#ifdef PORTALDUO_VERSION
++    // Being offline isn't a wrong login: only forget it when the server turned it down.
++    if (result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN ||
++        result == RC_ACCESS_DENIED)
++#endif
++    {
++      Config::SetBaseOrCurrent(Config::RA_API_TOKEN, "");
++    }
+     instance.update_event.Trigger({.failed_login_code = result});
+     instance.login_event.Trigger(result);
+     return;
+@@ -1167,6 +1185,16 @@ void AchievementManager::LoadGameCallback(int result, const char* error_message,
+                     OSD::Color::RED);
+     return;
+   }
++#ifdef PORTALDUO_VERSION
++  // Never signed in, or offline when the game started: nothing was refused, so keep the login and
++  // leave it to the trophy page to say so. LoginCallback forgets a login the server turned down.
++  if (result == RC_LOGIN_REQUIRED)
++  {
++    WARN_LOG_FMT(ACHIEVEMENTS, "Not signed in to RetroAchievements; no achievements loaded.");
++    instance.update_event.Trigger(UpdatedItems{.all = true});
++    return;
++  }
++#endif
+   if (result == RC_LOGIN_REQUIRED || result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN)
+   {
+     WARN_LOG_FMT(ACHIEVEMENTS, "Invalid/expired RetroAchievements API token.");
+diff --git a/Source/Core/Core/CMakeLists.txt b/Source/Core/Core/CMakeLists.txt
+index 93102fa0b9..da66d77535 100644
+--- a/Source/Core/Core/CMakeLists.txt
++++ b/Source/Core/Core/CMakeLists.txt
+@@ -850,6 +850,17 @@ if(USE_RETRO_ACHIEVEMENTS)
+   target_link_libraries(core PUBLIC rcheevos)
+   target_compile_definitions(core PUBLIC -DUSE_RETRO_ACHIEVEMENTS)
+   target_compile_definitions(core PUBLIC -DRC_CLIENT_SUPPORTS_HASH)
++  if(ANDROID)
++    # PortalDuo's version, which RetroAchievements sees: read from the app's build.gradle.kts.
++    set(PORTALDUO_GRADLE "${CMAKE_SOURCE_DIR}/Source/Android/app/build.gradle.kts")
++    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PORTALDUO_GRADLE}")
++    file(STRINGS "${PORTALDUO_GRADLE}" PORTALDUO_LINE REGEX "^val portalDuoVersion = ")
++    if(NOT PORTALDUO_LINE MATCHES "\"([0-9.]+)\"")
++      message(FATAL_ERROR "No portalDuoVersion in ${PORTALDUO_GRADLE}")
++    endif()
++    set_source_files_properties(AchievementManager.cpp PROPERTIES
++      COMPILE_DEFINITIONS "PORTALDUO_VERSION=\"${CMAKE_MATCH_1}\"")
++  endif()
+   if(RC_CLIENT_SUPPORTS_RAINTEGRATION)
+     target_compile_definitions(core PUBLIC -DRC_CLIENT_SUPPORTS_RAINTEGRATION)
+   endif()
